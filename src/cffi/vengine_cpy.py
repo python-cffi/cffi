@@ -1,10 +1,11 @@
 #
 # DEPRECATED: implementation for ffi.verify()
 #
-import sys
 import _imp
 import importlib.machinery
 import importlib.util
+import sys
+
 from . import model
 from .error import VerificationError
 
