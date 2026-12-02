@@ -1594,10 +1594,10 @@ def test_callback_in_thread():
     if sys.platform == 'win32':
         pytest.skip("pthread only")
     import os, subprocess
-    from cffi import _imp_emulation as imp
+    import cffi
     arg = os.path.join(os.path.dirname(__file__), 'callback_in_thread.py')
     g = subprocess.Popen([sys.executable, arg,
-                          os.path.dirname(imp.find_module('cffi')[1])])
+                          os.path.dirname(os.path.dirname(cffi.__file__))])
     result = g.wait()
     assert result == 0
 

@@ -2,9 +2,24 @@
 # DEPRECATED: implementation for ffi.verify()
 #
 import sys
+import _imp
+import importlib.machinery
+import importlib.util
 from . import model
 from .error import VerificationError
-from . import _imp_emulation as imp
+
+
+def _load_dynamic(name, path):
+    loader = importlib.machinery.ExtensionFileLoader(name, path)
+    spec = importlib.util.spec_from_file_location(name, path, loader=loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        loader.exec_module(module)
+    except BaseException:
+        del sys.modules[name]
+        raise
+    return module
 
 
 class VCPythonEngine:
@@ -21,18 +36,15 @@ class VCPythonEngine:
         pass
 
     def find_module(self, module_name, path, so_suffixes):
-        try:
-            f, filename, descr = imp.find_module(module_name, path)
-        except ImportError:
+        spec = importlib.machinery.PathFinder.find_spec(module_name, path)
+        if spec is None or not spec.has_location:
             return None
-        if f is not None:
-            f.close()
         # Note that after a setuptools installation, there are both .py
         # and .so files with the same basename.  The code here relies on
-        # imp.find_module() locating the .so in priority.
-        if descr[0] not in so_suffixes:
+        # the path finder locating the .so in priority.
+        if not spec.origin.endswith(tuple(so_suffixes)):
             return None
-        return filename
+        return spec.origin
 
     def collect_types(self):
         self._typesdict = {}
@@ -132,15 +144,15 @@ class VCPythonEngine:
     def load_library(self, flags=None):
         # XXX review all usages of 'self' here!
         # import it as a new extension module
-        imp.acquire_lock()
+        _imp.acquire_lock()
         try:
             if hasattr(sys, "getdlopenflags"):
                 previous_flags = sys.getdlopenflags()
             try:
                 if hasattr(sys, "setdlopenflags") and flags is not None:
                     sys.setdlopenflags(flags)
-                module = imp.load_dynamic(self.verifier.get_module_name(),
-                                          self.verifier.modulefilename)
+                module = _load_dynamic(self.verifier.get_module_name(),
+                                       self.verifier.modulefilename)
             except ImportError as e:
                 error = f"importing {self.verifier.modulefilename!r}: {e}"
                 raise VerificationError(error)
@@ -148,7 +160,7 @@ class VCPythonEngine:
                 if hasattr(sys, "setdlopenflags"):
                     sys.setdlopenflags(previous_flags)
         finally:
-            imp.release_lock()
+            _imp.release_lock()
         #
         # call loading_cpy_struct() to get the struct layout inferred by
         # the C compiler

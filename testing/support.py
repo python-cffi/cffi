@@ -2,7 +2,7 @@ import sys, os
 import site, subprocess
 from pathlib import Path
 import pytest
-from cffi._imp_emulation import load_dynamic
+from cffi.vengine_cpy import _load_dynamic as load_dynamic
 
 __all__ = ['load_dynamic']
 
