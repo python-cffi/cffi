@@ -10,6 +10,7 @@ static int init_file_emulator(void)
         if (io == NULL)
             return -1;
         PyIOBase_TypeObj = PyObject_GetAttrString(io, "_IOBase");
+        Py_DECREF(io);
         if (PyIOBase_TypeObj == NULL)
             return -1;
     }
