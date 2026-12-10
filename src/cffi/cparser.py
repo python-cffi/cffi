@@ -678,17 +678,13 @@ class Parser:
             if isinstance(type, pycparser.c_ast.Struct):
                 # 'struct foobar'
                 tp = self._get_struct_union_enum_type(
-                    'struct', type, name,
-                    nested=(nested_in is not None),
-                    nested_in=nested_in)
+                    'struct', type, name, nested_in=nested_in)
                 return tp, quals
             #
             if isinstance(type, pycparser.c_ast.Union):
                 # 'union foobar'
                 tp = self._get_struct_union_enum_type(
-                    'union', type, name,
-                    nested=(nested_in is not None),
-                    nested_in=nested_in)
+                    'union', type, name, nested_in=nested_in)
                 return tp, quals
             #
             if isinstance(type, pycparser.c_ast.Enum):
@@ -703,11 +699,9 @@ class Parser:
         # nested anonymous structs or unions end up here
         if isinstance(typenode, pycparser.c_ast.Struct):
             return self._get_struct_union_enum_type('struct', typenode, name,
-                                                    nested=True,
                                                     nested_in=nested_in), 0
         if isinstance(typenode, pycparser.c_ast.Union):
             return self._get_struct_union_enum_type('union', typenode, name,
-                                                    nested=True,
                                                     nested_in=nested_in), 0
         #
         raise FFIError(":%d: bad or unsupported type declaration" %
@@ -756,7 +750,7 @@ class Parser:
         else:
             return type
 
-    def _get_struct_union_enum_type(self, kind, type, name=None, nested=False,
+    def _get_struct_union_enum_type(self, kind, type, name=None,
                                     nested_in=None):
         # First, a level of caching on the exact 'type' node of the AST.
         # This is obscure, but needed because pycparser "unrolls" declarations
@@ -862,7 +856,7 @@ class Parser:
                 # XXX pycparser is inconsistent: 'names' should be a list
                 # of strings, but is sometimes just one string.  Use
                 # str.join() as a way to cope with both.
-                self._make_partial(tp, nested)
+                self._make_partial(tp)
                 continue
             if decl.bitsize is None:
                 bitsize = -1
@@ -873,12 +867,12 @@ class Parser:
                                                    partial_length_ok=True,
                                                    nested_in=(tp, decl.name or ''))
             if self._partial_length:
-                self._make_partial(tp, nested)
+                self._make_partial(tp)
             item = type
             while isinstance(item, model.ArrayType):
                 item = item.item
             if isinstance(item, model.StructOrUnion) and item.partial:
-                self._make_partial(tp, nested)
+                self._make_partial(tp)
             fldnames.append(decl.name or '')
             fldtypes.append(type)
             fldbitsize.append(bitsize)
@@ -896,10 +890,10 @@ class Parser:
             self._recomplete.append(tp)
         return tp
 
-    def _make_partial(self, tp, nested):
+    def _make_partial(self, tp):
         if not isinstance(tp, model.StructOrUnion):
             raise CDefError(f"{tp} cannot be partial")
-        if not tp.has_c_name() and not nested:
+        if not tp.has_c_name() and tp.enclosing is None:
             raise NotImplementedError(f"{tp} is partial but has no C name")
         tp.partial = True
 

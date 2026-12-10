@@ -25,7 +25,7 @@ def test_nested_anonymous_partial_struct():
             ...;
         };
     """)
-    assert "sizeof(((struct a *)0)->d)" in c_src
+    assert "sizeof(*(&((struct a *)0)->d))" in c_src
     assert "(size_t)-2" not in c_src
 
 
@@ -40,10 +40,11 @@ def test_nested_anonymous_partial_struct_with_fields():
             } d;
         };
     """)
-    assert "sizeof(((struct a *)0)->d)" in c_src
-    assert "offsetof(struct a, d.c) - offsetof(struct a, d)" in c_src
-    assert "sizeof(((struct a *)0)->d.c)" in c_src
-    assert "_cffi_array_len(((struct a *)0)->d.arr)" in c_src
+    assert "sizeof(*(&((struct a *)0)->d))" in c_src
+    assert ("(size_t)(((char *)&(&((struct a *)4096)->d)->c)"
+            " - (char *)(&((struct a *)4096)->d))") in c_src
+    assert "sizeof((&((struct a *)0)->d)->c)" in c_src
+    assert "_cffi_array_len((&((struct a *)0)->d)->arr)" in c_src
     assert "(size_t)-2" not in c_src
 
 
@@ -59,9 +60,9 @@ def test_deeply_nested_anonymous_partial_union_and_array():
             } mid;
         } outer_t;
     """)
-    assert "sizeof(((outer_t *)0)->mid)" in c_src
-    assert "sizeof(((outer_t *)0)->mid.inner[0])" in c_src
-    assert "offsetof(outer_t, mid.inner[0].x) - offsetof(outer_t, mid.inner[0])" in c_src
+    assert "sizeof(*(&((outer_t *)0)->mid))" in c_src
+    assert "sizeof(*(&((outer_t *)0)->mid.inner[0]))" in c_src
+    assert "sizeof((&((outer_t *)0)->mid.inner[0])->x)" in c_src
 
 
 def test_unnamed_struct_containing_named_partial_struct():
@@ -76,8 +77,8 @@ def test_unnamed_struct_containing_named_partial_struct():
             ...;
         };
     """)
-    assert "sizeof(((struct a *)0)->inner)" in c_src
-    assert "offsetof(struct a, inner.x) - offsetof(struct a, inner)" in c_src
+    assert "sizeof(*(&((struct a *)0)->inner))" in c_src
+    assert "sizeof((&((struct a *)0)->inner)->x)" in c_src
     assert "(size_t)-2" not in c_src
 
 
