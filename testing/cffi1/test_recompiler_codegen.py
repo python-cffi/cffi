@@ -44,7 +44,8 @@ def test_nested_anonymous_partial_struct_with_fields():
     assert ("(size_t)(((char *)&(&((struct a *)4096)->d)->c)"
             " - (char *)(&((struct a *)4096)->d))") in c_src
     assert "sizeof((&((struct a *)0)->d)->c)" in c_src
-    assert "_cffi_array_len((&((struct a *)0)->d)->arr)" in c_src
+    assert "_cffi_array_len(((struct a *)0)->d.arr)" in c_src
+    assert "// int[_cffi_array_len(((struct a *)0)->d.arr)]" in c_src
     assert "(size_t)-2" not in c_src
 
 

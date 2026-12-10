@@ -816,27 +816,35 @@ class Recompiler:
     # ----------
     # named structs or unions
 
-    def _struct_ptr(self, tp, named_ptr=None, base='0'):
-        """C expression of a pointer to struct or union *tp* located at
-        address *base*.  A nested anonymous struct is reached through the
-        field path from its first enclosing struct that has a C name."""
+    def _struct_root(self, tp):
+        """Return the first enclosing struct or union of *tp* (or *tp*
+        itself) that has a C name, and the field path leading to *tp*."""
         path = []
         while not tp.has_c_name() and tp.enclosing is not None:
             tp, field = tp.enclosing
             if field:
                 path.append(field)
+        return tp, path[::-1]
+
+    def _struct_ptr(self, tp, named_ptr=None, base='0'):
+        """C expression of a pointer to struct or union *tp* located at
+        address *base*."""
+        tp, path = self._struct_root(tp)
         ptrtype = tp.get_c_name('*') if named_ptr is None else named_ptr.name
         ptr = f'(({ptrtype}){base})'
         if path:
-            ptr = f'(&{ptr}->{".".join(reversed(path))})'
+            ptr = f'(&{ptr}->{".".join(path)})'
         return ptr
 
     def _field_type(self, tp_struct, field_name, tp_field):
         if isinstance(tp_field, model.ArrayType):
             actual_length = tp_field.length
             if actual_length == '...':
-                ptr = self._struct_ptr(tp_struct)
-                actual_length = f'_cffi_array_len({ptr}->{field_name})'
+                # no '&' here: it is the marker of the array's C name
+                root, path = self._struct_root(tp_struct)
+                member = '.'.join([*path, field_name])
+                actual_length = (f'_cffi_array_len((({root.get_c_name("*")})0)'
+                                 f'->{member})')
             tp_item = self._field_type(tp_struct, f'{field_name}[0]',
                                        tp_field.item)
             tp_field = model.ArrayType(tp_item, actual_length)
