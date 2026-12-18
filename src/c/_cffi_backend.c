@@ -136,8 +136,13 @@
 # define CFFI_CHECK_FFI_PREP_CIF_VAR 1
 # define CFFI_CHECK_FFI_PREP_CIF_VAR_MAYBE 1
 
-#elif defined(__EMSCRIPTEN__)
+#elif defined(__wasm__)
 
+/* WebAssembly, with or without Emscripten: a function pointer is an
+ * index into a table, so a callback's address can only come from
+ * ffi_closure_alloc(); cffi's own closures need executable memory, which
+ * wasm does not have.  Variadic calls need ffi_prep_cif_var().
+ */
 # define CFFI_CHECK_FFI_CLOSURE_ALLOC 1
 # define CFFI_CHECK_FFI_CLOSURE_ALLOC_MAYBE 1
 # define CFFI_CHECK_FFI_PREP_CLOSURE_LOC 1
