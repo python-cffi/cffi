@@ -2582,3 +2582,161 @@ def test_emit_c_code_is_interpreter_independent():
     f = io.StringIO()
     ffi.emit_c_code(f)
     assert "#define _CFFI_NO_LIMITED_API" not in f.getvalue().splitlines()
+
+def test_verify_nested_anonymous_partial_struct():
+    ffi = FFI()
+    ffi.cdef("""
+        struct a {
+            struct {
+                ...;
+            } d;
+            ...;
+        };
+        #define SIZE_A ...
+        #define SIZE_D ...
+        #define OFFSET_D ...
+    """)
+    lib = verify(ffi, "test_verify_nested_anonymous_partial_struct", """
+        #include <stddef.h>
+        struct a {
+            int pad;
+            struct {
+                int hidden1;
+                double hidden2;
+            } d;
+            char tail;
+        };
+        #define SIZE_A sizeof(struct a)
+        #define SIZE_D sizeof(((struct a *)0)->d)
+        #define OFFSET_D offsetof(struct a, d)
+    """)
+    assert ffi.sizeof("struct a") == lib.SIZE_A
+    p = ffi.new("struct a *")
+    assert ffi.sizeof(p.d) == lib.SIZE_D
+    assert ffi.offsetof("struct a", "d") == lib.OFFSET_D
+
+def test_verify_nested_anonymous_partial_struct_with_fields():
+    ffi = FFI()
+    ffi.cdef("""
+        struct a {
+            int b;
+            struct {
+                int c;
+                int arr[...];
+                ...;
+            } d;
+        };
+        #define SIZE_A ...
+        #define OFFSET_D ...
+        #define OFFSET_D_C ...
+        void fill(struct a *);
+    """)
+    lib = verify(ffi, "test_verify_nested_anonymous_partial_struct_with_fields",
+                 """
+        #include <stddef.h>
+        struct a {
+            int b;
+            struct {
+                long hidden;
+                int c;
+                int arr[5];
+                short more;
+            } d;
+        };
+        #define SIZE_A sizeof(struct a)
+        #define OFFSET_D offsetof(struct a, d)
+        #define OFFSET_D_C offsetof(struct a, d.c)
+        void fill(struct a *p) {
+            int i;
+            p->b = 1;
+            p->d.c = 2;
+            for (i = 0; i < 5; i++)
+                p->d.arr[i] = 10 + i;
+        }
+    """)
+    assert ffi.sizeof("struct a") == lib.SIZE_A
+    assert ffi.offsetof("struct a", "d") == lib.OFFSET_D
+    assert ffi.offsetof("struct a", "d", "c") == lib.OFFSET_D_C
+    p = ffi.new("struct a *")
+    lib.fill(p)
+    assert p.b == 1
+    assert p.d.c == 2
+    assert len(p.d.arr) == 5
+    assert list(p.d.arr) == [10, 11, 12, 13, 14]
+
+def test_verify_deeply_nested_anonymous_partial_union_and_array():
+    ffi = FFI()
+    ffi.cdef("""
+        typedef struct {
+            union {
+                struct {
+                    int x;
+                    ...;
+                } inner[2];
+                ...;
+            } mid;
+        } outer_t;
+        #define SIZE_OUTER ...
+        void fill(outer_t *);
+    """)
+    lib = verify(ffi, "test_verify_deeply_nested_anonymous_partial_union_and_array",
+                 """
+        typedef struct {
+            union {
+                struct {
+                    double pad;
+                    int x;
+                } inner[2];
+                long long big[3];
+            } mid;
+        } outer_t;
+        #define SIZE_OUTER sizeof(outer_t)
+        void fill(outer_t *p) {
+            p->mid.inner[0].x = 7;
+            p->mid.inner[1].x = 8;
+        }
+    """)
+    assert ffi.sizeof("outer_t") == lib.SIZE_OUTER
+    p = ffi.new("outer_t *")
+    lib.fill(p)
+    assert p.mid.inner[0].x == 7
+    assert p.mid.inner[1].x == 8
+
+def test_verify_unnamed_struct_containing_named_partial_struct():
+    ffi = FFI()
+    ffi.cdef("""
+        struct a {
+            struct {
+                struct {
+                    int x;
+                    ...;
+                } inner;
+            };
+            ...;
+        };
+        #define SIZE_A ...
+        #define OFFSET_INNER_X ...
+        void fill(struct a *);
+    """)
+    lib = verify(ffi, "test_verify_unnamed_struct_containing_named_partial_struct",
+                 """
+        #include <stddef.h>
+        struct a {
+            int head;
+            struct {
+                struct {
+                    short s;
+                    int x;
+                } inner;
+            };
+            char tail;
+        };
+        #define SIZE_A sizeof(struct a)
+        #define OFFSET_INNER_X offsetof(struct a, inner.x)
+        void fill(struct a *p) { p->inner.x = 42; }
+    """)
+    assert ffi.sizeof("struct a") == lib.SIZE_A
+    assert ffi.offsetof("struct a", "inner", "x") == lib.OFFSET_INNER_X
+    p = ffi.new("struct a *")
+    lib.fill(p)
+    assert p.inner.x == 42

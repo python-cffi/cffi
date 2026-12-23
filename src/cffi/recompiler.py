@@ -816,12 +816,35 @@ class Recompiler:
     # ----------
     # named structs or unions
 
+    def _struct_root(self, tp):
+        """Return the first enclosing struct or union of *tp* (or *tp*
+        itself) that has a C name, and the field path leading to *tp*."""
+        path = []
+        while not tp.has_c_name() and tp.enclosing is not None:
+            tp, field = tp.enclosing
+            if field:
+                path.append(field)
+        return tp, path[::-1]
+
+    def _struct_ptr(self, tp, named_ptr=None, base='0'):
+        """C expression of a pointer to struct or union *tp* located at
+        address *base*."""
+        tp, path = self._struct_root(tp)
+        ptrtype = tp.get_c_name('*') if named_ptr is None else named_ptr.name
+        ptr = f'(({ptrtype}){base})'
+        if path:
+            ptr = f'(&{ptr}->{".".join(path)})'
+        return ptr
+
     def _field_type(self, tp_struct, field_name, tp_field):
         if isinstance(tp_field, model.ArrayType):
             actual_length = tp_field.length
             if actual_length == '...':
-                ptr_struct_name = tp_struct.get_c_name('*')
-                actual_length = f'_cffi_array_len((({ptr_struct_name})0)->{field_name})'
+                # no '&' here: it is the marker of the array's C name
+                root, path = self._struct_root(tp_struct)
+                member = '.'.join([*path, field_name])
+                actual_length = (f'_cffi_array_len((({root.get_c_name("*")})0)'
+                                 f'->{member})')
             tp_item = self._field_type(tp_struct, f'{field_name}[0]',
                                        tp_field.item)
             tp_field = model.ArrayType(tp_item, actual_length)
@@ -897,6 +920,9 @@ class Recompiler:
             flags.append("_CFFI_F_EXTERNAL")
             reason_for_not_expanding = "external"
         flags = '|'.join(flags) or '0'
+        nested_ptr = None
+        if cname is None and tp.partial:
+            nested_ptr = self._struct_ptr(tp)
         c_fields = []
         if reason_for_not_expanding is None:
             enumfields = list(self._enum_fields(tp))
@@ -909,19 +935,19 @@ class Recompiler:
                 if fbitsize >= 0:
                     op = OP_BITFIELD
                     size = '%d /* bits */' % fbitsize
-                elif cname is None or (
+                elif (cname is None and nested_ptr is None) or (
                         isinstance(fldtype, model.ArrayType) and
                         fldtype.length is None):
                     size = '(size_t)-1'
                 else:
-                    size = 'sizeof((({})0)->{})'.format(
-                        tp.get_c_name('*') if named_ptr is None
-                                           else named_ptr.name,
-                        fldname)
-                if cname is None or fbitsize >= 0:
+                    ptr = nested_ptr or self._struct_ptr(tp, named_ptr)
+                    size = f'sizeof({ptr}->{fldname})'
+                if (cname is None and nested_ptr is None) or fbitsize >= 0:
                     offset = '(size_t)-1'
-                elif named_ptr is not None:
-                    offset = f'(size_t)(((char *)&(({named_ptr.name})4096)->{fldname}) - (char *)4096)'
+                elif nested_ptr is not None or named_ptr is not None:
+                    ptr = self._struct_ptr(tp, named_ptr, base='4096')
+                    offset = (f'(size_t)(((char *)&{ptr}->{fldname})'
+                              f' - (char *){ptr})')
                 else:
                     offset = 'offsetof({}, {})'.format(tp.get_c_name(''), fldname)
                 c_fields.append(
@@ -930,13 +956,13 @@ class Recompiler:
             first_field_index = len(self._lsts["field"])
             self._lsts["field"].extend(c_fields)
             #
-            if cname is None:  # unknown name, for _add_missing_struct_unions
+            if cname is None and nested_ptr is None:  # unknown name, for _add_missing_struct_unions
                 size = '(size_t)-2'
                 align = -2
                 comment = "unnamed"
             else:
-                if named_ptr is not None:
-                    size = f'sizeof(*({named_ptr.name})0)'
+                if nested_ptr is not None or named_ptr is not None:
+                    size = f'sizeof(*{nested_ptr or self._struct_ptr(tp, named_ptr)})'
                     align = '-1 /* unknown alignment */'
                 else:
                     size = f'sizeof({cname})'
@@ -968,7 +994,7 @@ class Recompiler:
         lst.sort(key=lambda tp_order: tp_order[1])
         for tp, order in lst:
             if tp not in self._seen_struct_unions:
-                if tp.partial:
+                if tp.partial and tp.enclosing is None:
                     raise NotImplementedError(f"internal inconsistency: {tp!r} is "
                                               "partial but was not seen at "
                                               "this point")
