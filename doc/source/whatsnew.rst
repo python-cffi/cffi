@@ -26,6 +26,11 @@ v2.2.0.dev0
   uses libffi, not only Emscripten: ``__wasm__`` selects
   ``ffi_closure_alloc()`` and ``ffi_prep_cif_var()``.
 
+* Fixed a use-after-free when a struct or union has two fields with the same
+  name, for example ``struct s { int a; int a; };``: the error path wrote
+  into the already-freed object of the first field, which could corrupt
+  memory instead of only raising ``KeyError``.
+
 .. _`#265`: https://github.com/python-cffi/cffi/pull/265
 .. _`#281`: https://github.com/python-cffi/cffi/pull/281
 .. _`#287`: https://github.com/python-cffi/cffi/pull/287
