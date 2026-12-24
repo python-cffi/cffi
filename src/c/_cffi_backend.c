@@ -5080,8 +5080,24 @@ _add_field(PyObject *interned_fields, PyObject *fname, CTypeDescrObject *ftype,
            Py_ssize_t offset, int bitshift, int fbitsize, int flags)
 {
     int err;
-    Py_ssize_t prev_size;
-    CFieldObject *cf = PyObject_New(CFieldObject, &CField_Type);
+    CFieldObject *cf;
+
+    /* Check for a duplicate name before inserting: replacing the value
+       in 'interned_fields' would free the CFieldObject of the earlier
+       field, which the caller still links to with 'cf_next'. */
+    err = PyDict_Contains(interned_fields, fname);
+    if (err < 0)
+        return NULL;
+    if (err) {
+        const char *name_utf8 = PyUnicode_AsUTF8(fname);
+        if (name_utf8 == NULL)
+            return NULL;
+        PyErr_Format(PyExc_KeyError, "duplicate field name '%s'",
+                     name_utf8);
+        return NULL;
+    }
+
+    cf = PyObject_New(CFieldObject, &CField_Type);
     if (cf == NULL)
         return NULL;
 
@@ -5094,21 +5110,11 @@ _add_field(PyObject *interned_fields, PyObject *fname, CTypeDescrObject *ftype,
 
     Py_INCREF(fname);
     PyUnicode_InternInPlace(&fname);
-    prev_size = PyDict_Size(interned_fields);
     err = PyDict_SetItem(interned_fields, fname, (PyObject *)cf);
     Py_DECREF(fname);
     Py_DECREF(cf);
     if (err < 0)
         return NULL;
-
-    if (PyDict_Size(interned_fields) != prev_size + 1) {
-        const char *name_utf8 = PyUnicode_AsUTF8(fname);
-        if (name_utf8 == NULL)
-            return NULL;
-        PyErr_Format(PyExc_KeyError, "duplicate field name '%s'",
-                     name_utf8);
-        return NULL;
-    }
     return cf;   /* borrowed reference */
 }
 

@@ -3282,6 +3282,24 @@ def test_complete_struct_utf8_error():
         with pytest.raises(UnicodeEncodeError):
             complete_struct_or_union(BStruct, fields)
 
+def test_complete_struct_duplicate_field_name():
+    BInt = new_primitive_type("int")
+    BInner = new_struct_type("struct dup_inner")
+    complete_struct_or_union(BInner, [('a', BInt, -1)])
+    for fields in [[('a', BInt, -1), ('a', BInt, -1)],
+                   [('a', BInt, -1), ('', BInner, -1)]]:
+        BStruct = new_struct_type("struct dup")
+        with pytest.raises(KeyError, match="duplicate field name 'a'"):
+            complete_struct_or_union(BStruct, fields)
+    # the error path used to write into the already-freed field object of
+    # the first 'a'; with CPython's allocator, the 'encoding' string of the
+    # UnicodeEncodeError raised here would be allocated in its place
+    BStruct = new_struct_type("struct dup_utf8")
+    with pytest.raises(UnicodeEncodeError) as e:
+        complete_struct_or_union(BStruct, [("\ud800", BInt, -1),
+                                           ("\ud800", BInt, -1)])
+    assert e.value.encoding == "utf-8"
+
 def test_new_handle_cycle():
     import gc
     import _weakref
