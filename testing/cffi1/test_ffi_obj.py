@@ -441,6 +441,32 @@ def test_FILE_issue228():
     assert repr(fntype1) == "<ctype 'FILE *'>"
     assert fntype1 is fntype2
 
+def test_overflow_surrogate_str():
+    ffi = _cffi1_backend.FFI()
+    class BadInt(int):
+        def __str__(self):
+            return "bad\ud800"
+    p = ffi.new("int *")
+    with pytest.raises(UnicodeEncodeError):
+        p[0] = BadInt(2 ** 40)
+
+def test_bitfield_surrogate_str():
+    ffi = _cffi1_backend.FFI()
+    ffi.cdef("struct S { int x:3; };")
+    class BadInt(int):
+        def __str__(self):
+            return "bad\ud800"
+    s = ffi.new("struct S *")
+    with pytest.raises(UnicodeEncodeError):
+        s.x = BadInt(100)
+
+def test_enum_repr_surrogate_name():
+    BInt = _cffi1_backend.new_primitive_type("int")
+    BEnum = _cffi1_backend.new_enum_type("enum foo", ("\ud800",), (0,), BInt)
+    e = _cffi1_backend.cast(BEnum, 0)
+    with pytest.raises(UnicodeEncodeError):
+        repr(e)
+
 def test_cast_from_int_type_to_bool():
     ffi = _cffi1_backend.FFI()
     for basetype in ['char', 'short', 'int', 'long', 'long long']:

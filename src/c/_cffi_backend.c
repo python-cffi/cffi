@@ -1243,8 +1243,13 @@ static int _convert_overflow(PyObject *init, const char *ct_name)
     s = PyObject_Str(init);
     if (s == NULL)
         return -1;
+    const char *s_utf8 = PyUnicode_AsUTF8(s);
+    if (s_utf8 == NULL) {
+        Py_DECREF(s);
+        return -1;
+    }
     PyErr_Format(PyExc_OverflowError, "integer %s does not fit '%s'",
-                 PyUnicode_AsUTF8(s), ct_name);
+                 s_utf8, ct_name);
     Py_DECREF(s);
     return -1;
 }
@@ -1854,6 +1859,7 @@ convert_from_object_bitfield(char *data, CFieldObject *cf, PyObject *init)
         /* phew, PyErr_Format does not support "%lld" in Python 2.6 */
         PyObject *svalue = NULL, *sfmin = NULL, *sfmax = NULL;
         PyObject *lfmin = NULL, *lfmax = NULL;
+        const char *uvalue = NULL, *umin = NULL, *umax = NULL;
         svalue = PyObject_Str(init);
         if (svalue == NULL) goto skip;
         lfmin = PyLong_FromLongLong(fmin);
@@ -1864,12 +1870,16 @@ convert_from_object_bitfield(char *data, CFieldObject *cf, PyObject *init)
         if (lfmax == NULL) goto skip;
         sfmax = PyObject_Str(lfmax);
         if (sfmax == NULL) goto skip;
+        uvalue = PyUnicode_AsUTF8(svalue);
+        if (uvalue == NULL) goto skip;
+        umin = PyUnicode_AsUTF8(sfmin);
+        if (umin == NULL) goto skip;
+        umax = PyUnicode_AsUTF8(sfmax);
+        if (umax == NULL) goto skip;
         PyErr_Format(PyExc_OverflowError,
                      "value %s outside the range allowed by the "
                      "bit field width: %s <= x <= %s",
-                     PyUnicode_AsUTF8(svalue),
-                     PyUnicode_AsUTF8(sfmin),
-                     PyUnicode_AsUTF8(sfmax));
+                     uvalue, umin, umax);
        skip:
         Py_XDECREF(svalue);
         Py_XDECREF(sfmin);
@@ -2122,12 +2132,20 @@ static PyObject *convert_cdata_to_enum_string(CDataObject *cd, int both)
     if (d_value != NULL) {
         if (both) {
             PyObject *o = PyObject_Str(d_key);
-            if (o == NULL)
+            if (o == NULL) {
                 d_value = NULL;
+            }
             else {
-                d_value = PyUnicode_FromFormat("%s: %s",
-                                            PyUnicode_AsUTF8(o),
-                                            PyUnicode_AsUTF8(d_value));
+                const char *key_utf8 = PyUnicode_AsUTF8(o);
+                const char *value_utf8 =
+                    key_utf8 != NULL ? PyUnicode_AsUTF8(d_value) : NULL;
+                if (key_utf8 == NULL || value_utf8 == NULL) {
+                    d_value = NULL;
+                }
+                else {
+                    d_value = PyUnicode_FromFormat("%s: %s",
+                                                key_utf8, value_utf8);
+                }
                 Py_DECREF(o);
             }
         }
@@ -6840,9 +6858,11 @@ static PyObject *b_string(PyObject *self, PyObject *args, PyObject *kwds)
         if (cd->c_data == NULL) {
             PyObject *s = cdata_repr(cd);
             if (s != NULL) {
-                PyErr_Format(PyExc_RuntimeError,
-                             "cannot use string() on %s",
-                             PyUnicode_AsUTF8(s));
+                const char *s_utf8 = PyUnicode_AsUTF8(s);
+                if (s_utf8 != NULL) {
+                    PyErr_Format(PyExc_RuntimeError,
+                                 "cannot use string() on %s", s_utf8);
+                }
                 Py_DECREF(s);
             }
             return NULL;
@@ -6960,9 +6980,11 @@ static PyObject *b_unpack(PyObject *self, PyObject *args, PyObject *kwds)
     if (cd->c_data == NULL) {
         PyObject *s = cdata_repr(cd);
         if (s != NULL) {
-            PyErr_Format(PyExc_RuntimeError,
-                         "cannot use unpack() on %s",
-                         PyUnicode_AsUTF8(s));
+            const char *s_utf8 = PyUnicode_AsUTF8(s);
+            if (s_utf8 != NULL) {
+                PyErr_Format(PyExc_RuntimeError,
+                             "cannot use unpack() on %s", s_utf8);
+            }
             Py_DECREF(s);
         }
         return NULL;
