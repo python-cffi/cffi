@@ -3253,6 +3253,35 @@ def test_new_handle():
     assert wr() is None
     pytest.raises(RuntimeError, from_handle, cast(BCharP, 0))
 
+def test_new_handle_repr_utf8_error():
+    class BadRepr:
+        def __repr__(self):
+            return "\ud800"
+
+    BVoidP = new_pointer_type(new_void_type())
+    x = newp_handle(BVoidP, BadRepr())
+    with pytest.raises(UnicodeEncodeError):
+        repr(x)
+
+def test_complete_struct_utf8_error():
+    BInt = new_primitive_type("int")
+    BDouble = new_primitive_type("double")
+    BArray = new_array_type(new_pointer_type(BInt), None)
+    badname = "\ud800"
+    cases = [
+        ("duplicate", [(badname, BInt, -1), (badname, BInt, -1)]),
+        ("unknown_size", [(badname, BArray, -1), ("x", BInt, -1)]),
+        ("fixed_offset", [(badname, BInt, -1, 8)]),
+        ("bitfield_fixed_offset", [(badname, BInt, 1, 8)]),
+        ("bitfield_type", [(badname, BDouble, 1)]),
+        ("bitfield_width", [(badname, BInt, 100)]),
+        ("bitfield_zero", [(badname, BInt, 0)]),
+    ]
+    for label, fields in cases:
+        BStruct = new_struct_type("struct utf8_" + label)
+        with pytest.raises(UnicodeEncodeError):
+            complete_struct_or_union(BStruct, fields)
+
 def test_new_handle_cycle():
     import gc
     import _weakref

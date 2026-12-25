@@ -22,6 +22,10 @@ v2.2.0.dev0
   character passed to ``ffi.dlopen()`` now raises ``ValueError`` instead of
   ``TypeError``. (`#287`_).
 
+* Callbacks and variadic calls now work on every WebAssembly target that
+  uses libffi, not only Emscripten: ``__wasm__`` selects
+  ``ffi_closure_alloc()`` and ``ffi_prep_cif_var()``.
+
 .. _`#265`: https://github.com/python-cffi/cffi/pull/265
 .. _`#281`: https://github.com/python-cffi/cffi/pull/281
 .. _`#287`: https://github.com/python-cffi/cffi/pull/287
