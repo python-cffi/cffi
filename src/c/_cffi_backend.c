@@ -3023,11 +3023,17 @@ _prepare_pointer_call_argument(CTypeDescrObject *ctptr, PyObject *init,
             length = _my_PyUnicode_SizeAsChar32(init);
         length += 1;
     }
-    else if ((ctitem->ct_flags & CT_IS_FILE) && PyFile_Check(init)) {
-        *output_data = (char *)PyFile_AsFile(init);
-        if (*output_data == NULL && PyErr_Occurred())
+    else if (ctitem->ct_flags & CT_IS_FILE) {
+        int is_file = PyFile_Check(init);
+        if (is_file < 0)
             return -1;
-        return 0;
+        if (is_file) {
+            *output_data = (char *)PyFile_AsFile(init);
+            if (*output_data == NULL && PyErr_Occurred())
+                return -1;
+            return 0;
+        }
+        goto convert_default;
     }
     else {
         /* refuse to receive just an integer (and interpret it
@@ -4149,12 +4155,16 @@ static PyObject *do_cast(CTypeDescrObject *ct, PyObject *ob)
                 return NULL;
         }
         if ((ct->ct_flags & CT_POINTER) &&
-                (ct->ct_itemdescr->ct_flags & CT_IS_FILE) &&
-                PyFile_Check(ob)) {
-            FILE *f = PyFile_AsFile(ob);
-            if (f == NULL && PyErr_Occurred())
+                (ct->ct_itemdescr->ct_flags & CT_IS_FILE)) {
+            int is_file = PyFile_Check(ob);
+            if (is_file < 0)
                 return NULL;
-            return new_simple_cdata((char *)f, ct);
+            if (is_file) {
+                FILE *f = PyFile_AsFile(ob);
+                if (f == NULL && PyErr_Occurred())
+                    return NULL;
+                return new_simple_cdata((char *)f, ct);
+            }
         }
         value = _my_PyLong_AsUnsignedLongLong(ob, 0);
         if (value == (unsigned PY_LONG_LONG)-1 && PyErr_Occurred())
@@ -7743,10 +7753,14 @@ static char *_cffi_to_c_pointer(PyObject *obj, CTypeDescrObject *ct)
     char *result;
     if (convert_from_object((char *)&result, ct, obj) < 0) {
         if ((ct->ct_flags & CT_POINTER) &&
-                (ct->ct_itemdescr->ct_flags & CT_IS_FILE) &&
-                PyFile_Check(obj)) {
-            PyErr_Clear();
-            return (char *)PyFile_AsFile(obj);
+                (ct->ct_itemdescr->ct_flags & CT_IS_FILE)) {
+            int is_file = PyFile_Check(obj);
+            if (is_file < 0)
+                return NULL;
+            if (is_file) {
+                PyErr_Clear();
+                return (char *)PyFile_AsFile(obj);
+            }
         }
         return NULL;
     }

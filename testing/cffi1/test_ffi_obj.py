@@ -441,6 +441,18 @@ def test_FILE_issue228():
     assert repr(fntype1) == "<ctype 'FILE *'>"
     assert fntype1 is fntype2
 
+def test_cast_FILE_checks_instance_error():
+    if sys.platform == "win32":
+        pytest.skip("testing FILE not implemented")
+    ffi = _cffi1_backend.FFI()
+    class BadClass:
+        def __getattribute__(self, name):
+            if name == "__class__":
+                raise RuntimeError("bad class lookup")
+            return object.__getattribute__(self, name)
+    with pytest.raises(RuntimeError, match="bad class lookup"):
+        ffi.cast("FILE *", BadClass())
+
 def test_cast_from_int_type_to_bool():
     ffi = _cffi1_backend.FFI()
     for basetype in ['char', 'short', 'int', 'long', 'long long']:
