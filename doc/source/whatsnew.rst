@@ -26,8 +26,13 @@ v2.2.0.dev0
   uses libffi, not only Emscripten: ``__wasm__`` selects
   ``ffi_closure_alloc()`` and ``ffi_prep_cif_var()``.
 
+* Fixed a crash and a memory leak on free-threaded builds when threads not
+  started by Python call Python callbacks and then exit. Windows is not fixed
+  yet. (`#286`_).
+
 .. _`#265`: https://github.com/python-cffi/cffi/pull/265
 .. _`#281`: https://github.com/python-cffi/cffi/pull/281
+.. _`#286`: https://github.com/python-cffi/cffi/issues/286
 .. _`#287`: https://github.com/python-cffi/cffi/pull/287
 
 v2.1.0
