@@ -1,5 +1,5 @@
 
-import sys, os
+import sys, os, sysconfig, threading
 import pytest
 from cffi import FFI, VerificationError, FFIError, CDefError
 from cffi import recompiler
@@ -2582,3 +2582,89 @@ def test_emit_c_code_is_interpreter_independent():
     f = io.StringIO()
     ffi.emit_c_code(f)
     assert "#define _CFFI_NO_LIMITED_API" not in f.getvalue().splitlines()
+
+def _verify_foreign_threads(module_name):
+    ffi = FFI()
+    ffi.cdef("""
+        extern "Python" void in_thread(int);
+        int run_threads(int nthreads, int ncalls);
+    """)
+    lib = verify(ffi, module_name, """
+        #include <pthread.h>
+
+        static void in_thread(int);
+
+        static void *worker(void *ncalls)
+        {
+            int i;
+            for (i = 0; i < *(int *)ncalls; i++)
+                in_thread(i);
+            return NULL;
+        }
+
+        /* returns the number of threads that were started */
+        static int run_threads(int nthreads, int ncalls)
+        {
+            pthread_t threads[4];
+            int i, started = 0;
+            while (started < nthreads &&
+                   pthread_create(&threads[started], NULL, worker, &ncalls) == 0)
+                started++;
+            for (i = 0; i < started; i++)
+                pthread_join(threads[i], NULL);
+            return started;
+        }
+    """, libraries=['pthread'])
+    return ffi, lib
+
+@pytest.mark.skipif(sys.platform == 'win32', reason="uses pthreads")
+@pytest.mark.skipif(not sysconfig.get_config_var("Py_GIL_DISABLED"),
+                    reason="with a GIL, another thread cleans up later")
+def test_foreign_thread_cleans_up_when_it_exits():
+    # see issue #286
+    ffi, lib = _verify_foreign_threads('test_foreign_thread_cleans_up')
+    tloc = threading.local()
+    used_in = []
+    finalized_in = []
+    kept = []
+
+    class Finalized:
+        def __del__(self):
+            finalized_in.append(threading.get_ident())
+
+    @ffi.def_extern()
+    def in_thread(n):
+        if n == 0:
+            tloc.x = Finalized()
+            used_in.append(threading.get_ident())
+        kept.append(isinstance(tloc.x, Finalized))
+
+    assert lib.run_threads(1, 3) == 1
+    assert kept == [True, True, True]
+    assert len(used_in) == 1
+    assert finalized_in == used_in
+
+@pytest.mark.skipif(sys.platform == 'win32', reason="uses pthreads")
+def test_foreign_threads_exit_in_parallel():
+    # used to crash on free-threaded builds, see issue #286
+    ffi, lib = _verify_foreign_threads('test_foreign_threads_exit')
+    shared = []
+    started = []
+
+    @ffi.def_extern()
+    def in_thread(n):
+        # objects made in one thread are often freed by another one
+        shared.append([bytearray(20 + n * 8) for _ in range(20)])
+        if len(shared) > 40:
+            del shared[:20]
+
+    def run():
+        for _ in range(500):
+            started.append(lib.run_threads(4, 6))
+
+    threads = [threading.Thread(target=run) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert started == [4] * 1500

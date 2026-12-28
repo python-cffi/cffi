@@ -48,6 +48,14 @@ static struct cffi_tls_s *get_cffi_tls(void);   /* in misc_thread_posix.h
 #define TLS_ZOM_UNLOCK() PyThread_release_lock(cffi_zombie_lock)
 static PyThread_type_lock cffi_zombie_lock = NULL;
 
+/* On free-threaded builds PyThreadState_Clear() also gives back the
+   memory heaps and reference counts that belong to the thread, which
+   only works from that thread.  Not done on Windows: there we are called
+   from DllMain(), where running Python code could deadlock. */
+#if defined(Py_GIL_DISABLED) && !defined(MS_WIN32)
+# define CFFI_FREE_OWN_TSTATE
+#endif
+
 
 /* A 'canary' object is created in a thread when there is a callback
    invoked, and that thread has no PyThreadState so far.  It is an
@@ -60,7 +68,9 @@ static PyThread_type_lock cffi_zombie_lock = NULL;
 
    2. The thread finishes.  In that case, we put the canary in a list
       of zombies, and at some convenient time later when we have the
-      GIL, we free all PyThreadStates in the zombie list.
+      GIL, we free all PyThreadStates in the zombie list.  Without a
+      GIL that is not safe, so there the thread frees its own
+      PyThreadState instead (see CFFI_FREE_OWN_TSTATE).
 
    Some more fun comes from the fact that thread_canary_dealloc() can
    be called at a point where the canary is in the zombie list already.
@@ -125,6 +135,7 @@ thread_canary_dealloc(ThreadCanaryObj *ob)
     PyObject_Del((PyObject *)ob);
 }
 
+#ifndef CFFI_FREE_OWN_TSTATE
 static void
 thread_canary_make_zombie(ThreadCanaryObj *ob)
 {
@@ -142,6 +153,7 @@ thread_canary_make_zombie(ThreadCanaryObj *ob)
     cffi_zombie_head.zombie_prev = ob;
     //fprintf(stderr, "thread_canary_make_zombie(%p) DONE\n", ob);
 }
+#endif
 
 static void
 thread_canary_free_zombies(void)
@@ -276,20 +288,47 @@ static void init_cffi_tls_zombie(void)
         PyErr_SetString(PyExc_SystemError, "can't allocate cffi_zombie_lock");
 }
 
+#ifdef CFFI_FREE_OWN_TSTATE
+static void free_own_tstate(PyThreadState *tstate)
+{
+    /* The C library may have reset Python's own thread-local variable
+       already.  If so, clear the flag too: attaching sets both again. */
+    if (PyGILState_GetThisThreadState() != tstate)
+        tstate->_status.bound_gilstate = 0;
+    PyEval_RestoreThread(tstate);
+    /* pairs with the extra PyGILState_Ensure() in thread_canary_register() */
+    PyGILState_Release(PyGILState_UNLOCKED);
+}
+#endif
+
 static void cffi_thread_shutdown(void *p)
 {
     /* this function is called from misc_thread_posix or misc_win32
        when a thread is about to end. */
     struct cffi_tls_s *tls = (struct cffi_tls_s *)p;
+#ifdef CFFI_FREE_OWN_TSTATE
+    PyThreadState *own_tstate = NULL;
+#endif
 
     /* thread-safety: this field 'local_thread_canary' can be reset
        to NULL in parallel, protected by TLS_ZOM_LOCK. */
     TLS_ZOM_LOCK();
     if (tls->local_thread_canary != NULL) {
         tls->local_thread_canary->tls = NULL;
+#ifdef CFFI_FREE_OWN_TSTATE
+        /* Once Python is finalizing, attaching would hang this thread,
+           and Py_Finalize() frees the remaining PyThreadStates anyway. */
+        if (!Py_IsFinalizing())
+            own_tstate = tls->local_thread_canary->tstate;
+#else
         thread_canary_make_zombie(tls->local_thread_canary);
+#endif
     }
     TLS_ZOM_UNLOCK();
+#ifdef CFFI_FREE_OWN_TSTATE
+    if (own_tstate != NULL)
+        free_own_tstate(own_tstate);
+#endif
     //fprintf(stderr, "thread_shutdown(%p)\n", tls);
     free(tls);
 }
