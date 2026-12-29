@@ -43,6 +43,8 @@ _r_star_const_space = re.compile(       # matches "* const "
 _r_int_dotdotdot = re.compile(r"(\b(int|long|short|signed|unsigned|char)\s*)+"
                               r"\.\.\.")
 _r_float_dotdotdot = re.compile(r"\b(double|float)\s*\.\.\.")
+_char_escapes = dict(zip("'\"?\\abfnrtv01234567",
+                         "'\"?\\\a\b\f\n\r\t\v\0\1\2\3\4\5\6\7"))
 
 def _get_parser():
     global _parser_cache
@@ -904,9 +906,10 @@ class Parser:
                         elif s.lower()[0:2] == '0b':
                             return int(s, 2)
                 raise CDefError(f"invalid constant {s!r}")
-            elif s[0] == "'" and s[-1] == "'" and (
-                    len(s) == 3 or (len(s) == 4 and s[1] == "\\")):
-                return ord(s[-2])
+            elif s[0] == "'" and len(s) == 3:
+                return ord(s[1])
+            elif s[:2] == "'\\" and len(s) == 4 and s[2] in _char_escapes:
+                return ord(_char_escapes[s[2]])
             else:
                 raise CDefError(f"invalid constant {s!r}")
         #
