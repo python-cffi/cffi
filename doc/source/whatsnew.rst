@@ -26,6 +26,10 @@ v2.2.0.dev0
   uses libffi, not only Emscripten: ``__wasm__`` selects
   ``ffi_closure_alloc()`` and ``ffi_prep_cif_var()``.
 
+* ``cdef()`` now reads character constants with an escape, like ``'\n'`` or
+  ``'\0'``, as the character they stand for. They used to give the code of the
+  letter or digit after the backslash.
+
 .. _`#265`: https://github.com/python-cffi/cffi/pull/265
 .. _`#281`: https://github.com/python-cffi/cffi/pull/281
 .. _`#287`: https://github.com/python-cffi/cffi/pull/287

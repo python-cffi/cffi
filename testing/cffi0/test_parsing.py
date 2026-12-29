@@ -604,6 +604,27 @@ def test_error_invalid_syntax_for_cdef():
     assert str(e.value) == ('<cdef source string>:1: unexpected <FuncDef>: '
                             'this construct is valid C but not valid in cdef()')
 
+def test_char_constant_escapes():
+    ffi = FFI()
+    ffi.cdef(r"""enum e {
+                    LETTER='n',
+                    QUOTE='\'',
+                    BACKSLASH='\\',
+                    NUL='\0',
+                    OCTAL='\7',
+                    BELL='\a',
+                    BACKSPACE='\b',
+                    FORMFEED='\f',
+                    NEWLINE='\n',
+                    RETURN='\r',
+                    TAB='\t',
+                    VTAB='\v'};""")
+    assert ffi.typeof("enum e").relements == {
+        'LETTER': 110, 'QUOTE': 39, 'BACKSLASH': 92, 'NUL': 0, 'OCTAL': 7,
+        'BELL': 7, 'BACKSPACE': 8, 'FORMFEED': 12, 'NEWLINE': 10,
+        'RETURN': 13, 'TAB': 9, 'VTAB': 11}
+    pytest.raises(CDefError, ffi.cdef, r"enum bad { BAD = '\q' };")
+
 def test_unsigned_int_suffix_for_constant():
     ffi = FFI()
     ffi.cdef("""enum e {
